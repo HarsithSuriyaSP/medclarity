@@ -1,0 +1,37 @@
+[
+  {
+    "id": "20261228_104908",
+    "timestamp": "2026-12-28T10:49:08.441864",
+    "language": "English",
+    "source_file": null,
+    "input_text": "Tab Metformin 500mg 1-0-1 after food, Tab Amlodipine 5mg 1-0-0 morning",
+    "analysis": {
+      "summary": "This document contains two prescribed medications to help manage your blood sugar and blood pressure.",
+      "disclaimer": "MedClarity is an informational aid and not a substitute for professional medical advice, diagnosis, or treatment.",
+      "medicines": [
+        {
+          "medicine_name": "Metformin 500mg",
+          "purpose": "Helps lower your blood sugar levels.",
+          "dosage_timing": "Take one tablet in the morning and one tablet at night.",
+          "before_or_after_food": "After food",
+          "warnings": "May cause mild stomach upset. Drink plenty of water.",
+          "doctor_questions": [
+            "Should I check my blood sugar levels daily while taking this?",
+            "What should I do if I miss a dose?"
+          ]
+        },
+        {
+          "medicine_name": "Amlodipine 5mg",
+          "purpose": "Helps lower and control your blood pressure.",
+          "dosage_timing": "Take one tablet in the morning.",
+          "before_or_after_food": "After food",
+          "warnings": "May cause mild dizziness when standing up quickly.",
+          "doctor_questions": [
+            "What is my target blood pressure goal?",
+            "Should I check my blood pressure at home every day?"
+          ]
+        }
+      ]
+    }
+  }
+]
