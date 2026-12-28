@@ -9,7 +9,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Load environment variables from .env
 load_dotenv()
@@ -53,15 +53,45 @@ class AnalysisResponse(BaseModel):
     medicines: List[MedicineItem]
 
 
+class DietRequest(BaseModel):
+    language: str = "English"
+
+
+class DietPlan(BaseModel):
+    breakfast: str
+    lunch: str
+    dinner: str
+    foods_to_avoid: List[str] = Field(description="Foods to avoid or limit, with brief reasons")
+
+
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    language: str = "English"
+
+
+class ChatResponse(BaseModel):
+    answer: str
+
+
+def load_history() -> list:
+    """Read saved analysis records, treating a missing or malformed file as empty."""
+    if not HISTORY_FILE.exists():
+        return []
+    try:
+        with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            records = json.load(f)
+        return records if isinstance(records, list) else []
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def history_context() -> str:
+    return json.dumps(load_history(), ensure_ascii=False, indent=2)
+
+
 def save_to_history(entry: dict):
     """Saves a new analysis record into backend/medical_history.json."""
-    history = []
-    if HISTORY_FILE.exists():
-        try:
-            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
-                history = json.load(f)
-        except json.JSONDecodeError:
-            history = []
+    history = load_history()
 
     history.append(entry)
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
@@ -147,3 +177,73 @@ IMPORTANT RULES:
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"AI Analysis failed: {str(e)}")
+
+
+@app.post("/api/diet", response_model=DietPlan)
+async def create_diet_plan(request: DietRequest):
+    """Create a culturally relevant meal plan from the latest saved medicine analysis."""
+    history = load_history()
+    if not history:
+        raise HTTPException(status_code=404, detail="No saved medical history found. Analyze a prescription first.")
+
+    latest = history[-1]
+    analysis = latest.get("analysis", {}) if isinstance(latest, dict) else {}
+    medicines = analysis.get("medicines", []) if isinstance(analysis, dict) else []
+    if not medicines:
+        raise HTTPException(status_code=404, detail="No medicines found in the latest saved medical history.")
+
+    context = {
+        "summary": analysis.get("summary", ""),
+        "medicines": medicines,
+        "source_text": latest.get("input_text", ""),
+    }
+    prompt = f"""Create a simple, culturally relevant one-day food suggestion for a patient.
+Use the saved medication and condition context below. Write all values in {request.language}.
+Do not change medication instructions or claim that food treats a condition. Avoid unsupported interaction claims; if a restriction is uncertain, say to ask a doctor or pharmacist.
+Return concise meal suggestions for breakfast, lunch, and dinner, plus foods_to_avoid as a list with brief reasons. Include ordinary, accessible foods appropriate to the patient's context where it can be inferred. This is general information, not a personalized clinical diet prescription.
+
+Saved context:
+{json.dumps(context, ensure_ascii=False)}"""
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=DietPlan,
+                temperature=0.3,
+            ),
+        )
+        return json.loads(response.text)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Diet plan generation failed: {str(e)}")
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+async def chat_about_medicines(request: ChatRequest):
+    """Answer a medicine question using the user's saved history as the source of context."""
+    if not request.question.strip():
+        raise HTTPException(status_code=400, detail="Please enter a question.")
+    history = load_history()
+    if not history:
+        raise HTTPException(status_code=404, detail="No saved medical history found. Analyze a prescription first.")
+
+    prompt = f"""You are MedClarity, a careful assistant for questions about a patient's medicines and how to take them.
+Answer in clear, simple {request.language}. Use the saved medical history as the grounding source. Answer only what the records support; if a detail is missing or unclear, say so and recommend asking the prescribing doctor or pharmacist. Never invent a dose, recommend starting/stopping/changing a medicine, or provide emergency diagnosis. For potentially urgent symptoms, advise seeking urgent medical care. Keep the answer practical and concise.
+
+Saved medical history:
+{history_context()}
+
+Patient question:
+{request.question.strip()}"""
+
+    try:
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=prompt,
+            config=types.GenerateContentConfig(temperature=0.2),
+        )
+        return {"answer": response.text or "I couldn't generate an answer. Please try again."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Chat response failed: {str(e)}")
