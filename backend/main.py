@@ -1,5 +1,7 @@
 import os
 import json
+import logging
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -21,6 +23,78 @@ if not GEMINI_API_KEY:
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
+logger = logging.getLogger("medclarity.gemini")
+DEFAULT_FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+]
+configured_models = os.getenv("GEMINI_FALLBACK_MODELS", "")
+GEMINI_MODELS = list(dict.fromkeys(
+    model.strip() for model in (configured_models.split(",") if configured_models else DEFAULT_FALLBACK_MODELS)
+    if model.strip()
+)) or DEFAULT_FALLBACK_MODELS
+RETRIES_PER_MODEL = 2
+RETRY_BACKOFF_SECONDS = 0.5
+
+
+class GeminiGenerationError(RuntimeError):
+    """Raised when every configured Gemini model fails to generate a response."""
+
+
+def _is_transient_gemini_error(error: Exception) -> bool:
+    """Recognize common Gemini throttling, availability, and transport failures."""
+    status_code = getattr(error, "status_code", None) or getattr(error, "code", None)
+    response = getattr(error, "response", None)
+    if status_code is None and response is not None:
+        status_code = getattr(response, "status_code", None)
+    try:
+        if int(status_code) in {408, 429, 500, 502, 503, 504}:
+            return True
+    except (TypeError, ValueError):
+        pass
+
+    message = str(error).lower()
+    transient_markers = (
+        "503", "unavailable", "429", "resource_exhausted", "rate limit",
+        "too many requests", "timeout", "timed out", "connection reset",
+        "connection error", "temporarily", "internal server error",
+    )
+    return any(marker in message for marker in transient_markers)
+
+
+def generate_with_fallback(contents, config=None):
+    """Generate content with short retries per model, then fall back in order."""
+    failures = []
+    for model in GEMINI_MODELS:
+        for attempt in range(RETRIES_PER_MODEL):
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+                print(f"[MedClarity] Gemini generation succeeded with model {model}")
+                return response
+            except Exception as error:
+                failures.append(f"{model}: {error}")
+                if _is_transient_gemini_error(error) and attempt + 1 < RETRIES_PER_MODEL:
+                    delay = RETRY_BACKOFF_SECONDS * (attempt + 1)
+                    logger.warning(
+                        "Gemini model %s returned a transient error; retrying in %.1fs (%d/%d)",
+                        model, delay, attempt + 1, RETRIES_PER_MODEL,
+                    )
+                    time.sleep(delay)
+                    continue
+                logger.warning("Gemini model %s failed; trying the next configured model", model)
+                break
+
+    logger.error("All configured Gemini models failed: %s", " | ".join(failures))
+    raise GeminiGenerationError(
+        "Gemini is temporarily unavailable or all configured models failed. Please try again shortly."
+    )
+
 # Initialize FastAPI app
 app = FastAPI(title="MedClarity API")
 
@@ -32,6 +106,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.get("/api/models")
+def get_configured_models():
+    """Expose the Gemini model fallback order currently configured by the server."""
+    return {"models": GEMINI_MODELS}
 
 # Path to save medical history locally
 HISTORY_FILE = Path(__file__).parent / "medical_history.json"
@@ -73,6 +153,23 @@ class ChatResponse(BaseModel):
     answer: str
 
 
+class SymptomRequest(BaseModel):
+    symptom: str = Field(min_length=1, max_length=1000)
+    severity: int = Field(ge=1, le=10)
+    mood: Optional[str] = Field(default=None, max_length=100)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class SideEffectRequest(BaseModel):
+    language: str = "English"
+
+
+class SideEffectCheck(BaseModel):
+    follow_up_questions: List[str] = Field(min_length=2, max_length=3)
+    consult_doctor: bool
+    guidance: str
+
+
 def load_history() -> list:
     """Read saved analysis records, treating a missing or malformed file as empty."""
     if not HISTORY_FILE.exists():
@@ -87,6 +184,15 @@ def load_history() -> list:
 
 def history_context() -> str:
     return json.dumps(load_history(), ensure_ascii=False, indent=2)
+
+
+def latest_analysis(history: list) -> dict:
+    """Return the newest prescription analysis, skipping appended symptom logs."""
+    return next(
+        (record for record in reversed(history)
+         if isinstance(record, dict) and isinstance(record.get("analysis"), dict)),
+        {},
+    )
 
 
 def save_to_history(entry: dict):
@@ -150,8 +256,7 @@ IMPORTANT RULES:
         )
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+        response = generate_with_fallback(
             contents=contents,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -186,7 +291,9 @@ async def create_diet_plan(request: DietRequest):
     if not history:
         raise HTTPException(status_code=404, detail="No saved medical history found. Analyze a prescription first.")
 
-    latest = history[-1]
+    latest = latest_analysis(history)
+    if not latest:
+        raise HTTPException(status_code=404, detail="No saved medical analysis found. Analyze a prescription first.")
     analysis = latest.get("analysis", {}) if isinstance(latest, dict) else {}
     medicines = analysis.get("medicines", []) if isinstance(analysis, dict) else []
     if not medicines:
@@ -206,8 +313,7 @@ Saved context:
 {json.dumps(context, ensure_ascii=False)}"""
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+        response = generate_with_fallback(
             contents=prompt,
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -239,11 +345,66 @@ Patient question:
 {request.question.strip()}"""
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.5-flash-lite",
+        response = generate_with_fallback(
             contents=prompt,
             config=types.GenerateContentConfig(temperature=0.2),
         )
         return {"answer": response.text or "I couldn't generate an answer. Please try again."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Chat response failed: {str(e)}")
+
+
+@app.post("/api/symptoms")
+async def save_symptom_log(request: SymptomRequest):
+    """Save a daily symptom and mood check-in in the existing medical history file."""
+    record = {
+        "id": datetime.now().strftime("symptom_%Y%m%d_%H%M%S_%f"),
+        "type": "symptom_log",
+        "timestamp": datetime.now().isoformat(),
+        "symptom": request.symptom.strip(),
+        "severity": request.severity,
+        "mood": request.mood.strip() if request.mood and request.mood.strip() else None,
+        "notes": request.notes.strip() if request.notes and request.notes.strip() else None,
+    }
+    if not record["symptom"]:
+        raise HTTPException(status_code=400, detail="Please describe at least one symptom.")
+    try:
+        save_to_history(record)
+        return {"saved": True, "log": record}
+    except OSError as e:
+        raise HTTPException(status_code=500, detail=f"Could not save symptom log: {str(e)}")
+
+
+@app.post("/api/check-side-effects", response_model=SideEffectCheck)
+async def check_side_effects(request: SideEffectRequest):
+    """Compare logged symptoms with medicines and return cautious check-in questions."""
+    history = load_history()
+    latest = latest_analysis(history)
+    analysis = latest.get("analysis", {}) if latest else {}
+    medicines = analysis.get("medicines", []) if isinstance(analysis, dict) else []
+    if not medicines:
+        raise HTTPException(status_code=404, detail="No saved medicines found. Analyze a prescription first.")
+    symptom_logs = [record for record in history if isinstance(record, dict) and record.get("type") == "symptom_log"]
+    if not symptom_logs:
+        raise HTTPException(status_code=400, detail="Save a symptom check-in before checking for possible side effects.")
+
+    prompt = f"""You are MedClarity, a cautious medication side-effect check-in assistant. Review the saved active medicine analysis and symptom logs. Reply in {request.language}.
+Return exactly 2 or 3 short follow_up_questions that clarify timing, severity, and relevant context. Set consult_doctor true when symptoms may need clinician review, are worsening/persistent, or plausibly relate to a medicine. Set it false only when the records do not indicate a need for clinician review. Provide concise guidance in plain language. Do not diagnose, assert that a medicine caused a symptom, or recommend changing/stopping medicines. If symptoms suggest an emergency, set consult_doctor true and clearly advise urgent medical care in guidance.
+
+Saved active medicine analysis:
+{json.dumps({"summary": analysis.get("summary", ""), "medicines": medicines}, ensure_ascii=False)}
+
+Logged symptoms (newest last):
+{json.dumps(symptom_logs, ensure_ascii=False)}"""
+    try:
+        response = generate_with_fallback(
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=SideEffectCheck,
+                temperature=0.2,
+            ),
+        )
+        return json.loads(response.text)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Side-effect check failed: {str(e)}")

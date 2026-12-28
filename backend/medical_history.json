@@ -33,5 +33,97 @@
         }
       ]
     }
+  },
+  {
+    "id": "20261228_131747",
+    "timestamp": "2026-12-28T13:17:47.294235",
+    "language": "English",
+    "source_file": null,
+    "input_text": "Tab Amlodipine 5mg - 1-0-0 morning after breakfast x 30 days",
+    "analysis": {
+      "summary": "This document contains a prescription for Amlodipine 5mg to be taken once daily in the morning for 30 days.",
+      "disclaimer": "MedClarity is an informational aid and not a substitute for professional medical advice, diagnosis, or treatment.",
+      "medicines": [
+        {
+          "medicine_name": "Amlodipine 5mg",
+          "purpose": "Helps lower high blood pressure and relaxes blood vessels so blood can flow more easily.",
+          "dosage_timing": "Take one tablet once a day in the morning.",
+          "before_or_after_food": "After food",
+          "warnings": "May cause dizziness or swelling in your ankles. Do not stop taking this medicine suddenly without talking to your doctor.",
+          "doctor_questions": [
+            "What should I do if I miss a morning dose?",
+            "Are there any foods or drinks I should avoid while taking this medicine?"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "id": "20261228_133323",
+    "timestamp": "2026-12-28T13:33:23.003572",
+    "language": "English",
+    "source_file": null,
+    "input_text": "Patient: Lakshmi Devi, Age: 62\r\nTest Results:\r\n- Fasting Blood Sugar (FBS): 142 mg/dL (Normal: 70-100 mg/dL)\r\n- HbA1c: 7.4% (Normal: < 5.7%)\r\n- Total Cholesterol: 228 mg/dL (Desirable: < 200 mg/dL)\r\n- Hemoglobin (Hb): 10.2 g/dL (Normal: 12.0-15.5 g/dL)\r\n- Vitamin D (25-OH): 18 ng/mL (Normal: 30-100 ng/mL)",
+    "analysis": {
+      "summary": "The lab report for Lakshmi Devi shows high blood sugar levels indicating diabetes, high cholesterol, low hemoglobin which may indicate mild anemia, and low vitamin D levels.",
+      "disclaimer": "MedClarity is an informational aid and not a substitute for professional medical advice, diagnosis, or treatment. Always consult your doctor for any health concerns.",
+      "medicines": [
+        {
+          "medicine_name": "Fasting Blood Sugar",
+          "purpose": "Measures the amount of sugar in your blood after fasting to check for diabetes.",
+          "dosage_timing": "Your result is 142 mg/dL, which is higher than the normal range of 70 to 100 mg/dL.",
+          "before_or_after_food": "Not applicable",
+          "warnings": "High values mean your blood sugar is not well controlled.",
+          "doctor_questions": [
+            "Do I need to start diabetes medication or change my diet?",
+            "How often should I check my blood sugar at home?"
+          ]
+        },
+        {
+          "medicine_name": "HbA1c",
+          "purpose": "Shows your average blood sugar control over the past three months.",
+          "dosage_timing": "Your result is 7.4%, which is higher than the normal level of less than 5.7%.",
+          "before_or_after_food": "Not applicable",
+          "warnings": "A high HbA1c means high average blood sugar over recent months.",
+          "doctor_questions": [
+            "What is my target HbA1c goal?",
+            "Are there lifestyle changes I can make to lower this number?"
+          ]
+        },
+        {
+          "medicine_name": "Total Cholesterol",
+          "purpose": "Measures the total amount of cholesterol in your blood to check heart health.",
+          "dosage_timing": "Your result is 228 mg/dL, which is higher than the desirable level of less than 200 mg/dL.",
+          "before_or_after_food": "Not applicable",
+          "warnings": "High cholesterol can increase the risk of heart problems.",
+          "doctor_questions": [
+            "Do I need medicine to lower my cholesterol?",
+            "What foods should I avoid to improve my cholesterol levels?"
+          ]
+        },
+        {
+          "medicine_name": "Hemoglobin",
+          "purpose": "Measures the protein in red blood cells that carries oxygen through your body.",
+          "dosage_timing": "Your result is 10.2 g/dL, which is lower than the normal range of 12.0 to 15.5 g/dL.",
+          "before_or_after_food": "Not applicable",
+          "warnings": "Low hemoglobin can cause tiredness, weakness, or dizziness.",
+          "doctor_questions": [
+            "Do I have anemia?",
+            "Should I take iron supplements or eat specific iron-rich foods?"
+          ]
+        },
+        {
+          "medicine_name": "Vitamin D",
+          "purpose": "Measures the amount of Vitamin D in your blood to keep bones strong and healthy.",
+          "dosage_timing": "Your result is 18 ng/mL, which is lower than the normal range of 30 to 100 ng/mL.",
+          "before_or_after_food": "Not applicable",
+          "warnings": "Low Vitamin D can lead to weak bones and body aches.",
+          "doctor_questions": [
+            "Should I take a Vitamin D supplement?",
+            "How much safe sunlight exposure should I get each day?"
+          ]
+        }
+      ]
+    }
   }
 ]
